@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MotoEntrega Versão 1.0</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@latest/dist/leaflet-routing-machine.css" />
+    <style>
+        body { font-family: sans-serif; background: #121212; color: #fff; margin: 0; padding: 10px; }
+        .app-card { background: #1e1e1e; padding: 15px; border-radius: 12px; max-width: 400px; margin: auto; }
+        #map { height: 250px; width: 100%; border-radius: 8px; margin-bottom: 10px; border: 1px solid #333; }
+        input { width: 100%; padding: 12px; margin: 5px 0; border-radius: 6px; border: none; box-sizing: border-box; background: #2a2a2a; color: #fff; }
+        button { width: 100%; padding: 15px; background: #27ae60; border: none; border-radius: 6px; color: white; font-weight: bold; cursor: pointer; margin-top: 5px; }
+        #resultado { margin-top: 15px; padding: 10px; background: #000; border-radius: 6px; text-align: center; border-left: 4px solid #27ae60; }
+    </style>
+</head>
+<body>
+
+<div class="app-card">
+    <div id="map">Carregando mapa...</div>
+    <input type="text" id="destino" placeholder="Endereço de destino (ex: Rua Tapajós, Santarém)">
+    <input type="number" id="valor-km" value="2.50" step="0.10">
+    <button onclick="iniciarTudo()">CALCULAR ENTREGA</button>
+    <div id="resultado">Status: Pronto para calcular</div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet-routing-machine@latest/dist/leaflet-routing-machine.js"></script>
+
+<script>
+    // Inicialização segura do mapa
+    let map = L.map('map').setView([-2.4430, -54.7121], 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© OpenStreetMap'
+    }).addTo(map);
+
+    let userLatLng = null;
+    let routingControl = null;
+
+    // Tentar pegar localização com maior precisão
+    navigator.geolocation.getCurrentPosition(pos => {
+        userLatLng = L.latLng(pos.coords.latitude, pos.coords.longitude);
+        L.marker(userLatLng).addTo(map).bindPopup("Sua posição").openPopup();
+        map.setView(userLatLng, 15);
+        document.getElementById('resultado').innerText = "Localização obtida!";
+    }, err => {
+        document.getElementById('resultado').innerText = "Erro no GPS: Ative a localização.";
+    }, { enableHighAccuracy: true });
+
+    async function iniciarTudo() {
+        const destinoStr = document.getElementById('destino').value;
+        const valorKm = parseFloat(document.getElementById('valor-km').value);
+
+        if (!userLatLng) { alert("Aguarde o GPS carregar."); return; }
+        if (!destinoStr) { alert("Digite um destino."); return; }
+
+        document.getElementById('resultado').innerText = "Calculando rota...";
+
+        // Busca de coordenadas
+        try {
+            const resp = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(destinoStr)}`);
+            const data = await resp.json();
+
+            if (data.length > 0) {
+                const destLatLng = L.latLng(data[0].lat, data[0].lon);
+
+                if (routingControl) map.removeControl(routingControl);
+
+                routingControl = L.Routing.control({
+                    waypoints: [userLatLng, destLatLng],
+                    routeWhileDragging: false,
+                    addWaypoints: false,
+                    draggableWaypoints: false,
+                    fitSelectedRoutes: true
+                }).on('routesfound', function(e) {
+                    const distKm = e.routes[0].summary.totalDistance / 1000;
+                    const total = distKm * valorKm;
+                    document.getElementById('resultado').innerHTML = 
+                        `Distância: ${distKm.toFixed(1)} km<br><strong>Total: R$ ${total.toFixed(2)}</strong>`;
+                }).addTo(map);
+            } else {
+                alert("Não encontrei esse endereço. Tente adicionar o nome da cidade.");
+            }
+        } catch (e) {
+            alert("Erro ao conectar com o serviço de mapas.");
+        }
+    }
+</script>
+</body>
+</html>
